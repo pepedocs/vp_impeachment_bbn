@@ -3,12 +3,16 @@ name: Run BBN
 on:
   workflow_dispatch:
     inputs:
+      scenarios:
+        description: 'Scenarios to run, comma-separated (blank = all). e.g. Baseline, Admin firm'
+        required: false
+        default: ''
       votes:
-        description: 'Known votes as JSON, e.g. {"Escudero, Chiz": "Convict", "Villar, Mark": "Acquit"}'
+        description: 'Known votes as JSON, e.g. {"Escudero, Chiz": "Convict"}'
         required: false
         default: '{}'
       p_strong:
-        description: 'Prior P(CaseStrength = Strong), 0-1'
+        description: 'Prior P(CaseStrength = Strong) for the vote update, 0-1'
         required: false
         default: '0.5'
 
@@ -25,6 +29,34 @@ jobs:
       - name: Baseline model
         run: python bbn.py
 
+      - name: Scenarios
+        env:
+          SCENARIOS: ${{ inputs.scenarios }}
+        run: |
+          python - <<'PY'
+          import os, sys
+          import scenarios as sc
+
+          raw = os.environ.get("SCENARIOS", "").strip()
+          names = [n.strip() for n in raw.split(",") if n.strip()] or list(sc.SCENARIOS)
+          bad = [n for n in names if n not in sc.SCENARIOS]
+          if bad:
+              sys.exit(f"Unknown scenario(s): {bad}\nOptions: {list(sc.SCENARIOS)}")
+
+          sc.main(names)  # plain-text table in the log
+
+          rows = ["## Scenarios", "",
+                  "| Scenario | Note | P(Strong) | E[convict votes] | P(Convict) |",
+                  "|---|---|---|---|---|"]
+          for n in names:
+              r = sc.run_scenario(sc.SCENARIOS[n])
+              note = sc.SCENARIOS[n].get("note", "")
+              rows.append(f"| {n} | {note} | {r['p_strong']:.2f} | "
+                          f"{r['expected_convict_votes']:.1f} | **{r['p_convict']:.1%}** |")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("\n".join(rows) + "\n\n")
+          PY
+
       - name: Update with known votes
         env:
           VOTES: ${{ inputs.votes }}
@@ -39,11 +71,8 @@ jobs:
               p = float(os.environ.get("P_STRONG") or 0.5)
           except (ValueError, json.JSONDecodeError) as e:
               sys.exit(f"Bad input: {e}")
-
           if not 0 < p < 1:
               sys.exit("p_strong must be strictly between 0 and 1")
-
-          # Guard against typos: names and votes must match exactly
           for name, v in votes.items():
               if name not in m.PRESENT:
                   hint = " (absent senators are not supported yet)" if name in m.ABSENT else ""
@@ -53,15 +82,12 @@ jobs:
 
           ps, pc = m.update_with_votes(votes, p_strong=p)
           c = sum(1 for v in votes.values() if v == "Convict")
-          a = len(votes) - c
-
           lines = [
-              "## BBN update",
-              f"- Votes entered: **{len(votes)}** ({c} convict, {a} acquit)",
+              "## Live vote update",
+              f"- Votes entered: **{len(votes)}** ({c} convict, {len(votes) - c} acquit)",
               f"- Prior P(Strong): **{p:.2f}**",
               f"- P(Strong | votes): **{ps:.3f}**",
-              f"- P(Convict | votes): **{pc:.3f}**",
-              f"- P(Acquit | votes): **{1 - pc:.3f}**",
+              f"- P(Convict | votes): **{pc:.1%}**",
           ]
           print("\n".join(lines))
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
