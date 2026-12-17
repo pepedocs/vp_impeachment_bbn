@@ -1,0 +1,69 @@
+name: Run BBN
+
+on:
+  workflow_dispatch:
+    inputs:
+      votes:
+        description: 'Known votes as JSON, e.g. {"Escudero, Chiz": "Convict", "Villar, Mark": "Acquit"}'
+        required: false
+        default: '{}'
+      p_strong:
+        description: 'Prior P(CaseStrength = Strong), 0-1'
+        required: false
+        default: '0.5'
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Baseline model
+        run: python sara_impeachment_bbn.py
+
+      - name: Update with known votes
+        env:
+          VOTES: ${{ inputs.votes }}
+          P_STRONG: ${{ inputs.p_strong }}
+        run: |
+          python - <<'PY'
+          import json, os, sys
+          import sara_impeachment_bbn as m
+
+          try:
+              votes = json.loads(os.environ.get("VOTES") or "{}")
+              p = float(os.environ.get("P_STRONG") or 0.5)
+          except (ValueError, json.JSONDecodeError) as e:
+              sys.exit(f"Bad input: {e}")
+
+          if not 0 < p < 1:
+              sys.exit("p_strong must be strictly between 0 and 1")
+
+          # Guard against typos: names and votes must match exactly
+          for name, v in votes.items():
+              if name not in m.PRESENT:
+                  hint = " (absent senators are not supported yet)" if name in m.ABSENT else ""
+                  sys.exit(f"Unknown senator: {name!r}{hint}\nValid names: {sorted(m.PRESENT)}")
+              if v not in ("Convict", "Acquit"):
+                  sys.exit(f"Vote for {name!r} must be 'Convict' or 'Acquit', got {v!r}")
+
+          ps, pc = m.update_with_votes(votes, p_strong=p)
+          c = sum(1 for v in votes.values() if v == "Convict")
+          a = len(votes) - c
+
+          lines = [
+              "## BBN update",
+              f"- Votes entered: **{len(votes)}** ({c} convict, {a} acquit)",
+              f"- Prior P(Strong): **{p:.2f}**",
+              f"- P(Strong | votes): **{ps:.3f}**",
+              f"- P(Convict | votes): **{pc:.3f}**",
+              f"- P(Acquit | votes): **{1 - pc:.3f}**",
+          ]
+          print("\n".join(lines))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("\n".join(lines) + "\n")
+          PY
