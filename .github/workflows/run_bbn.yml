@@ -43,18 +43,24 @@ jobs:
           if bad:
               sys.exit(f"Unknown scenario(s): {bad}\nOptions: {list(sc.SCENARIOS)}")
 
-          sc.main(names)  # plain-text table in the log
+          # Full text report in the log
+          sc.main(["--full"] + names)
 
-          rows = ["## Scenarios", "",
-                  "| Scenario | Note | P(Strong) | E[convict votes] | P(Convict) |",
-                  "|---|---|---|---|---|"]
+          # Summary page: overview table + one expandable section per scenario
+          md = ["## Scenarios overview", "",
+                "| Scenario | Note | P(Strong) | E[convict votes] | P(Convict) | P(Acquit) |",
+                "|---|---|---|---|---|---|"]
+          for n, note, r in sc.summary_rows(names):
+              md.append(f"| {n} | {note} | {r['p_strong']:.2f} | "
+                        f"{r['expected_convict_votes']:.1f} | **{r['p_convict']:.1%}** | "
+                        f"{1 - r['p_convict']:.1%} |")
+          md += ["", "✏️ = changed from baseline", "", "## Scenario details", ""]
           for n in names:
-              r = sc.run_scenario(sc.SCENARIOS[n])
-              note = sc.SCENARIOS[n].get("note", "")
-              rows.append(f"| {n} | {note} | {r['p_strong']:.2f} | "
-                          f"{r['expected_convict_votes']:.1f} | **{r['p_convict']:.1%}** |")
+              body, r = sc.report_markdown(n, sc.SCENARIOS[n])
+              md += [f"<details><summary><b>{n}</b> — P(Convict) {r['p_convict']:.1%}</summary>",
+                     "", body, "</details>", ""]
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-              f.write("\n".join(rows) + "\n\n")
+              f.write("\n".join(md) + "\n")
           PY
 
       - name: Update with known votes
