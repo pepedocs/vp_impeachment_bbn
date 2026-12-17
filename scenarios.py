@@ -17,7 +17,7 @@ Usage:
 
 import sys
 from math import ceil
-import sara_impeachment_bbn as m
+import bbn as m
 
 SCENARIOS = {
     "Baseline": {},
