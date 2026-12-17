@@ -23,7 +23,7 @@ jobs:
           python-version: '3.12'
 
       - name: Baseline model
-        run: python sara_impeachment_bbn.py
+        run: python bbn.py
 
       - name: Update with known votes
         env:
