@@ -32,7 +32,7 @@ jobs:
         run: |
           python - <<'PY'
           import json, os, sys
-          import sara_impeachment_bbn as m
+          import bbn as m
 
           try:
               votes = json.loads(os.environ.get("VOTES") or "{}")
